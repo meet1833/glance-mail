@@ -6,6 +6,8 @@ export type ServerMsg =
   | { t: 'interim'; text: string }
   | { t: 'heard'; text: string }
   | { t: 'answer'; text: string; done: boolean }
+  | { t: 'screen'; title: string; body: string; options: string[]; sel: number }
+  | { t: 'view'; view: 'assistant' | 'inbox' }
   | { t: 'error'; message: string }
 
 export interface Link {

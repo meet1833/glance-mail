@@ -4,3 +4,6 @@ dist
 .env.local
 *.ehpk
 server/node_modules
+
+google-client.json
+google-token.json

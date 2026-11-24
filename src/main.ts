@@ -4,6 +4,8 @@ import {
   CreateStartUpPageContainer,
   TextContainerUpgrade,
   OsEventTypeList,
+  MenuContainerProperty,
+  MenuItemProperty,
 } from '@evenrealities/even_hub_sdk'
 import { connectLink, type ServerMsg } from './link'
 import { mountUi, setStatus, setHeard, setAnswer, onAsk } from './ui'
@@ -13,6 +15,9 @@ import { mountUi, setStatus, setHeard, setAnswer, onAsk } from './ui'
 const HEADER = { id: 1, name: 'header' }
 const BODY = { id: 2, name: 'body' }
 const FOOTER = { id: 3, name: 'footer' }
+
+const MENU_INBOX = 1
+const MENU_ASSISTANT = 2
 
 const WS_URL = (import.meta.env.VITE_VINCENT_WS as string) || 'ws://localhost:8790'
 
@@ -42,6 +47,12 @@ const created = await bridge.createStartUpPageContainer(
         content: '', textColor: 2, isEventCapture: 0,
       }),
     ],
+    menuObject: new MenuContainerProperty({
+      menuItems: [
+        new MenuItemProperty({ itemName: 'Inbox', itemID: MENU_INBOX }),
+        new MenuItemProperty({ itemName: 'Ask Vincent', itemID: MENU_ASSISTANT }),
+      ],
+    }),
   }),
 )
 if (created !== 0) setStatus('error', `Glasses page failed (${created})`)
@@ -77,10 +88,14 @@ async function flush() {
 }
 
 const clock = () => new Date().toTimeString().slice(0, 5)
+let view: 'assistant' | 'inbox' = 'assistant'
+let title = ''
 function header(state: string) {
-  show(HEADER, `VINCENT · ${clock()}      ${state}`)
+  const t = view === 'inbox' ? title : `VINCENT · ${clock()}`
+  show(HEADER, `${t}      ${state}`)
 }
 const IDLE_HINT = 'Tap to talk · double-tap to exit'
+let inboxFooter = ''
 
 // ── State machine: offline → idle → listening → thinking → idle ──────────
 type Mode = 'offline' | 'idle' | 'listening' | 'thinking'
@@ -94,13 +109,13 @@ function setMode(m: Mode) {
     show(FOOTER, 'Reconnecting…')
     setStatus('connecting', 'Connecting to Vincent…')
   } else if (m === 'idle') {
-    header('● ready')
-    show(FOOTER, IDLE_HINT)
+    header(view === 'inbox' ? '' : '● ready')
+    show(FOOTER, view === 'inbox' ? inboxFooter : IDLE_HINT)
     setStatus('listening', 'Ready · tap the temple or ring to talk')
   } else if (m === 'listening') {
     header('▶ listening')
     show(BODY, '…')
-    show(FOOTER, 'Tap again when done')
+    show(FOOTER, view === 'inbox' ? 'Release to send' : 'Tap again when done')
     setStatus('listening', 'Listening…')
   } else if (m === 'thinking') {
     header('○ thinking')
@@ -139,6 +154,22 @@ function onServer(m: ServerMsg) {
       setAnswer(m.text)
       if (m.done) setMode('idle')
       break
+    case 'screen':
+      view = 'inbox'
+      title = m.title
+      inboxFooter = m.options.map((o, i) => (i === m.sel ? `▶${o}` : ` ${o}`)).join('   ')
+      show(BODY, m.body)
+      setAnswer(m.body)
+      setMode('idle')
+      if (!m.options.length) show(FOOTER, '')
+      break
+    case 'view':
+      view = m.view
+      if (m.view === 'assistant') {
+        show(BODY, lastAnswer || 'Back with Vincent. Ask me anything.')
+        setMode('idle')
+      }
+      break
     case 'error':
       setStatus('error', m.message)
       show(BODY, 'Something went wrong. Tap to try again.')
@@ -148,13 +179,19 @@ function onServer(m: ServerMsg) {
 }
 
 // ── Push-to-talk ───────────────────────────────────────────────────────────
+// The mic never stays on by accident: a turn ends by itself after 20 s.
+const MAX_TALK_MS = 20_000
+let talkTimer: number | null = null
 async function startTalking() {
   if (mode !== 'idle' || !link.isOpen()) return
   setMode('listening')
   link.send({ t: 'start' })
   await bridge.audioControl(true)
+  talkTimer = window.setTimeout(stopTalking, MAX_TALK_MS)
 }
 async function stopTalking() {
+  if (talkTimer !== null) clearTimeout(talkTimer)
+  talkTimer = null
   if (mode !== 'listening') return
   await bridge.audioControl(false)
   link.send({ t: 'end' })
@@ -195,14 +232,29 @@ const unsubscribe = bridge.onEvenHubEvent(event => {
 
   if (is(OsEventTypeList.DOUBLE_CLICK_EVENT)) {
     if (mode === 'listening') stopTalking()
-    bridge.shutDownPageContainer(1) // system exit confirmation (required on root page)
+    if (view === 'inbox') link.send({ t: 'input', action: 'back' })
+    else bridge.shutDownPageContainer(1) // system exit confirmation (required on root page)
+    return
+  }
+  const menuId = event.menuItemClickEvent?.itemID
+  if (menuId !== undefined) {
+    link.send({ t: 'open', view: menuId === MENU_INBOX ? 'inbox' : 'assistant' })
     return
   }
   // Hold-to-talk on the glasses or R1 ring.
   if (sys === OsEventTypeList.LONG_PRESS_EVENT) return void startTalking()
   if (sys === OsEventTypeList.LONG_PRESS_RELEASE_EVENT) return void stopTalking()
+  // Inbox: swipe moves the footer choice, tap runs it, double-tap goes back.
+  if (view === 'inbox' && mode === 'idle') {
+    if (is(OsEventTypeList.SCROLL_TOP_EVENT)) return void link.send({ t: 'input', action: 'up' })
+    if (is(OsEventTypeList.SCROLL_BOTTOM_EVENT)) return void link.send({ t: 'input', action: 'down' })
+  }
   // Tap toggles talk.
   if (is(OsEventTypeList.CLICK_EVENT)) {
+    if (view === 'inbox') {
+      if (mode === 'idle') link.send({ t: 'input', action: 'click' })
+      return
+    }
     if (mode === 'idle') startTalking()
     else if (mode === 'listening') stopTalking()
     return

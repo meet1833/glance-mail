@@ -5,14 +5,20 @@
 //                     binary                       PCM s16le 16 kHz mono chunks
 //                     JSON {t:'end'}               push-to-talk released
 //                     JSON {t:'ask', text}         typed question (companion UI / tests)
+//                     JSON {t:'input', action}     click | up | down | back  (inbox view)
+//                     JSON {t:'open', view}        'inbox' | 'assistant'  (contextual menu)
 //   server -> client  {t:'ready'}
 //                     {t:'interim', text}          live partial transcript
 //                     {t:'heard', text}            final transcript of the turn
 //                     {t:'answer', text, done}     streamed answer (text = full answer so far)
+//                     {t:'screen', title, body, options, sel}   server-driven inbox screen
+//                     {t:'view', view}             'assistant' | 'inbox'
 //                     {t:'error', message}
 import 'dotenv/config'
 import { WebSocketServer } from 'ws'
 import { GoogleGenAI, Modality } from '@google/genai'
+import { Inbox } from './inbox.mjs'
+import { google } from './google.mjs'
 
 const PORT = Number(process.env.PORT || 8790)
 const KEY = process.env.GEMINI_API_KEY
@@ -52,6 +58,51 @@ wss.on('connection', (ws, req) => {
   let live = null // Gemini Live transcription session
   let liveOpening = null
   let turn = null // { finals: [], interim: '', ended: false, resolve }
+  let view = 'assistant' // 'assistant' | 'inbox'
+  let inbox = null
+  let busy = Promise.resolve() // serialize inbox actions
+
+  function setView(v) {
+    view = v
+    send({ t: 'view', view: v })
+  }
+
+  // Run an inbox action; any 'close' result returns to the assistant.
+  function inboxDo(fn) {
+    busy = busy.then(async () => {
+      try {
+        const r = await fn()
+        if (r === 'close') {
+          inbox = null
+          setView('assistant')
+        }
+      } catch (err) {
+        log('inbox error', err.message)
+        send({ t: 'screen', title: 'INBOX', body: `Couldn't do that: ${err.message.slice(0, 120)}`, options: ['Close'], sel: 0 })
+        inbox = null
+        view = 'inbox-error'
+      }
+    })
+    return busy
+  }
+
+  function openInbox() {
+    if (!google()) {
+      send({ t: 'answer', text: 'Gmail isn’t connected yet. Run the Google sign-in on the Mac first.', done: true })
+      return
+    }
+    setView('inbox')
+    inbox = new Inbox(ai, FAST_MODEL, screen => send({ t: 'screen', ...screen }))
+    return inboxDo(() => inbox.open())
+  }
+
+  const WANTS_INBOX = /\b(e-?mails?|inbox|gmail|mails?)\b|ईमेल|इनबॉक्स|मेल/i
+
+  async function route(text) {
+    if (view === 'inbox' && inbox) return inboxDo(() => inbox.voice(text))
+    if (WANTS_INBOX.test(text) && text.split(/\s+/).length <= 8) return openInbox()
+    return answer(text)
+  }
 
   async function openLive() {
     if (live) return live
@@ -136,7 +187,7 @@ wss.on('connection', (ws, req) => {
       return
     }
     send({ t: 'heard', text })
-    await answer(text)
+    await route(text)
   }
 
   async function answer(text) {
@@ -186,7 +237,14 @@ wss.on('connection', (ws, req) => {
     }
     if (msg.t === 'start') startTurn()
     else if (msg.t === 'end') endTurn()
-    else if (msg.t === 'ask' && msg.text) answer(String(msg.text))
+    else if (msg.t === 'ask' && msg.text) route(String(msg.text))
+    else if (msg.t === 'open') msg.view === 'inbox' ? openInbox() : (inbox = null, setView('assistant'))
+    else if (msg.t === 'input') {
+      if (view === 'inbox-error' || (msg.action === 'back' && view !== 'assistant')) {
+        inbox = null
+        setView('assistant')
+      } else if (view === 'inbox' && inbox) inboxDo(() => inbox.input(msg.action))
+    }
   })
 
   ws.on('close', () => {
