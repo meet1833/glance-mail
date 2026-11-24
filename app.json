@@ -1,0 +1,13 @@
+{
+  "package_id": "com.meetkacha.vincent",
+  "edition": "202601",
+  "name": "Vincent",
+  "version": "0.1.0",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    { "name": "g2-microphone", "desc": "Hear your voice questions and replies while you hold or tap to talk." },
+    { "name": "network", "desc": "Sends your voice to the Vincent server for transcription and answers.", "whitelist": ["http://localhost:8790"] }
+  ],
+  "supported_languages": ["en"]
+}
