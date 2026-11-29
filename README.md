@@ -6,6 +6,8 @@
 
 Built by **Meet Kacha** for the *Heads Up: Even Realities Hackathon* — **Track 04 · AI Assistants & Work (Gmail)**.
 
+▶ **[Watch the demo](assets/demo.mp4)** (80 s, Even Hub simulator, sample inbox)
+
 ---
 
 ## Why

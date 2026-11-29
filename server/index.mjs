@@ -236,6 +236,8 @@ wss.on('connection', (ws, req) => {
 
   // Open the transcription session early so the first press has no wait.
   openLive().then(() => send({ t: 'ready' }), err => send({ t: 'error', message: 'speech: ' + err.message }))
+  // AUTO_INBOX=1 (demo recordings): open the inbox a few seconds after connecting.
+  if (process.env.AUTO_INBOX === '1') setTimeout(() => openInbox(), Number(process.env.AUTO_INBOX_MS || 5000))
 
   async function startTurn() {
     turn = { finals: [], interim: '', ended: false, resolve: null, chunks: 0, t0: Date.now() }
