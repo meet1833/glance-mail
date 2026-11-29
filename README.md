@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/logo.png" width="220" alt="Vincent Inbox"></p>
+<p align="center"><img src="assets/logo.png" width="220" alt="Glance Mail"></p>
 
-# Vincent Inbox
+# Glance Mail
 
 **Clear your inbox in 30 seconds — on your glasses.** Gmail on Even Realities G2, one email at a time: who it's from, what they want in one line, and replies ready to send.
 
@@ -34,7 +34,7 @@ Checking email means pulling out your phone, reading a wall of text and typing w
 Demo mode uses a sample inbox — no Google account needed, nothing is sent:
 
 ```bash
-git clone https://github.com/meet1833/vincent-inbox && cd vincent-inbox
+git clone https://github.com/meet1833/glance-mail && cd glance-mail
 cd server && npm install
 echo "GEMINI_API_KEY=your-key" > .env
 npm run demo
@@ -59,4 +59,4 @@ The glasses app started from Even Hub's speech example template. Everything else
 
 ---
 
-*Vincent Inbox — read less, reply faster.* Built by Meet Kacha.
+*Glance Mail — read less, reply faster.* Built by Meet Kacha.

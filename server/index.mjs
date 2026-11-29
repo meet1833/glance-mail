@@ -1,4 +1,4 @@
-// Vincent backend: G2 mic audio in, live transcript + short Gemini answer out.
+// Glance Mail backend: G2 mic audio in, live transcript + short Gemini answer out.
 //
 // Client protocol (one WebSocket per glasses session):
 //   client -> server  JSON {t:'start'}            push-to-talk pressed
@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url'
 
 // One running conversation for the wearer, kept across reconnects and restarts.
 // chat-history.json is private (git-ignored). Real actions are noted in it too,
-// so Vincent can truthfully say what he did ("I sent the email to ...").
+// so Glance can truthfully say what he did ("I sent the email to ...").
 const HISTORY_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'chat-history.json')
 const KEEP = 60 // stored turns
 const CONTEXT = 20 // turns sent to the model
@@ -49,7 +49,7 @@ import { google } from './google.mjs'
 
 const PORT = Number(process.env.PORT || 8790)
 const KEY = process.env.GEMINI_API_KEY
-const TOKEN = process.env.VINCENT_TOKEN || ''
+const TOKEN = process.env.GLANCE_TOKEN || ''
 const STT_MODEL = process.env.STT_MODEL || 'gemini-3.5-transcribe-live'
 const FAST_MODEL = process.env.FAST_MODEL || 'gemini-3.5-flash-lite'
 
@@ -84,7 +84,7 @@ for (const name of ['generateContent', 'generateContentStream']) {
   }
 }
 
-const PERSONA = `You are Vincent, a calm, sharp personal assistant whose replies appear on a tiny
+const PERSONA = `You are Glance, a calm, sharp personal assistant whose replies appear on a tiny
 monochrome display inside smart glasses (about 6 short lines). Rules:
 - Answer in at most 25 words. One idea. No lists, no markdown, no emoji.
 - Lead with the answer itself, never with filler like "Sure" or "Great question".
@@ -103,7 +103,7 @@ monochrome display inside smart glasses (about 6 short lines). Rules:
 const log = (...a) => console.log(new Date().toISOString().slice(11, 23), ...a)
 
 const wss = new WebSocketServer({ port: PORT })
-log(`Vincent backend on ws://localhost:${PORT}  stt=${STT_MODEL} fast=${FAST_MODEL}`)
+log(`Glance Mail backend on ws://localhost:${PORT}  stt=${STT_MODEL} fast=${FAST_MODEL}`)
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://x')
@@ -137,7 +137,7 @@ wss.on('connection', (ws, req) => {
         }
       } catch (err) {
         log('inbox error', err.message)
-        send({ t: 'screen', title: 'VINCENT', body: BUSY.test(err.message) ? 'Too busy right now - nothing was sent. Tap to close, then try again.' : `Couldn't do that: ${err.message.slice(0, 120)}`, options: ['Close'], sel: 0 })
+        send({ t: 'screen', title: 'GLANCE MAIL', body: BUSY.test(err.message) ? 'Too busy right now - nothing was sent. Tap to close, then try again.' : `Couldn't do that: ${err.message.slice(0, 120)}`, options: ['Close'], sel: 0 })
         inbox = null
         view = 'inbox-error'
       }

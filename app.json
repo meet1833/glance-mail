@@ -1,7 +1,7 @@
 {
-  "package_id": "com.meetkacha.vincentinbox",
+  "package_id": "com.meetkacha.glancemail",
   "edition": "202601",
-  "name": "Vincent Inbox",
+  "name": "Glance Mail",
   "version": "0.1.0",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
@@ -16,7 +16,7 @@
     },
     {
       "name": "network",
-      "desc": "Sends your voice to the Vincent server for transcription and answers.",
+      "desc": "Sends your voice to the Glance Mail server for transcription and answers.",
       "whitelist": [
         "http://localhost:8790"
       ]

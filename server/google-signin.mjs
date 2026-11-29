@@ -1,4 +1,4 @@
-// One-time: connect Vincent to a Google account (Gmail + Calendar).
+// One-time: connect Glance Mail to a Google account (Gmail + Calendar).
 import { signIn, listInbox } from './google.mjs'
 
 await signIn()

@@ -58,7 +58,7 @@ export async function signIn() {
       const c = u.searchParams.get('code')
       const err = u.searchParams.get('error')
       res.writeHead(200, { 'Content-Type': 'text/html' })
-      res.end(c ? '<h2>Vincent is connected. You can close this tab.</h2>' : `<h2>Sign-in not finished (${err || 'no code'}). Open the link again and click Continue.</h2>`)
+      res.end(c ? '<h2>Glance Mail is connected. You can close this tab.</h2>' : `<h2>Sign-in not finished (${err || 'no code'}). Open the link again and click Continue.</h2>`)
       // A cancelled tab shouldn't kill the sign-in: keep waiting for an approval.
       if (c) resolve(c)
       else if (err) console.log(`Got "${err}" from one browser tab - still waiting for an approval…`)

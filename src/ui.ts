@@ -13,7 +13,7 @@ export function mountUi() {
   app.innerHTML = `
     <main class="panel">
       <header>
-        <h1>Vincent Inbox</h1>
+        <h1>Glance Mail</h1>
         <div id="status" class="status status-connecting">Connecting…</div>
       </header>
       <section class="card">
@@ -21,7 +21,7 @@ export function mountUi() {
         <div id="heard" class="heard">—</div>
       </section>
       <section class="card">
-        <div class="label">Vincent</div>
+        <div class="label">Glance</div>
         <div id="answer" class="answer">—</div>
       </section>
       <button id="mic" class="mic" type="button">🎤 Tap to talk</button>
@@ -56,7 +56,7 @@ export function setMic(state: 'idle' | 'live' | 'busy') {
   if (!micBtn) return
   micBtn.className = `mic mic-${state}`
   micBtn.disabled = state === 'busy'
-  micBtn.textContent = state === 'live' ? '■ Tap to send' : state === 'busy' ? '… Vincent is thinking' : '🎤 Tap to talk'
+  micBtn.textContent = state === 'live' ? '■ Tap to send' : state === 'busy' ? '… Glance is thinking' : '🎤 Tap to talk'
 }
 
 export const onAsk = (fn: (text: string) => void) => (askHandler = fn)

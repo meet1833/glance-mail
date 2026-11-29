@@ -6,7 +6,7 @@ import path from 'node:path'
 import WebSocket from 'ws'
 
 const phrase = process.argv[2] || 'What is the capital of Japan?'
-const wav = path.join(os.tmpdir(), 'vincent-test.wav')
+const wav = path.join(os.tmpdir(), 'glance-test.wav')
 execFileSync('say', [...(process.env.VOICE ? ['-v', process.env.VOICE] : []), '-o', wav, '--file-format=WAVE', '--data-format=LEI16@16000', phrase])
 const buf = fs.readFileSync(wav)
 const pcm = buf.subarray(buf.indexOf('data') + 8) // skip WAV header

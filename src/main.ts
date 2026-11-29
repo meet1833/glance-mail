@@ -21,7 +21,7 @@ const FOOTER = { id: 3, name: 'footer' }
 const MENU_INBOX = 1
 const MENU_ASSISTANT = 2
 
-const WS_URL = (import.meta.env.VITE_VINCENT_WS as string) || 'ws://localhost:8790'
+const WS_URL = (import.meta.env.VITE_GLANCE_WS as string) || 'ws://localhost:8790'
 
 mountUi()
 const bridge = await waitForEvenAppBridge()
@@ -34,7 +34,7 @@ const created = await bridge.createStartUpPageContainer(
         xPosition: 0, yPosition: 0, width: 576, height: 40,
         borderWidth: 0, borderColor: 5, paddingLength: 6,
         containerID: HEADER.id, containerName: HEADER.name,
-        content: 'VINCENT', textColor: 2, isEventCapture: 0,
+        content: 'GLANCE MAIL', textColor: 2, isEventCapture: 0,
       }),
       new TextContainerProperty({
         xPosition: 0, yPosition: 40, width: 576, height: 208,
@@ -52,7 +52,7 @@ const created = await bridge.createStartUpPageContainer(
     menuObject: new MenuContainerProperty({
       menuItems: [
         new MenuItemProperty({ itemName: 'Inbox', itemID: MENU_INBOX }),
-        new MenuItemProperty({ itemName: 'Ask Vincent', itemID: MENU_ASSISTANT }),
+        new MenuItemProperty({ itemName: 'Ask Glance', itemID: MENU_ASSISTANT }),
       ],
     }),
   }),
@@ -93,7 +93,7 @@ const clock = () => new Date().toTimeString().slice(0, 5)
 let view: 'assistant' | 'inbox' = 'assistant'
 let title = ''
 function header(state: string) {
-  const t = view === 'inbox' ? title : `VINCENT · ${clock()}`
+  const t = view === 'inbox' ? title : `GLANCE · ${clock()}`
   show(HEADER, `${t}      ${state}`)
 }
 const IDLE_HINT = 'Press to talk · double press to exit'
@@ -111,7 +111,7 @@ function setMode(m: Mode) {
   if (m === 'offline') {
     header('□ offline')
     show(FOOTER, 'Reconnecting…')
-    setStatus('connecting', 'Connecting to Vincent…')
+    setStatus('connecting', 'Connecting to Glance Mail…')
   } else if (m === 'idle') {
     header(view === 'inbox' ? '' : '● ready')
     show(FOOTER, view === 'inbox' ? inboxFooter : IDLE_HINT)

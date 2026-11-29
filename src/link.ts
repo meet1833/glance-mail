@@ -1,4 +1,4 @@
-// WebSocket link to the Vincent backend. Reconnects on its own (Android may
+// WebSocket link to the Glance Mail backend. Reconnects on its own (Android may
 // drop the socket when the WebView is suspended).
 
 export type ServerMsg =
