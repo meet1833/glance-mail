@@ -7,3 +7,7 @@ server/node_modules
 
 google-client.json
 google-token.json
+contacts.json
+chat-history.json
+*.png
+.DS_Store

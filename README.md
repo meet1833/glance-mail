@@ -1,56 +1,94 @@
-# asr
+# Vincent Inbox
 
-Live speech-to-text demo on G2. Mic audio → your chosen STT provider → transcript rendered on the glasses and mirrored in the companion WebView. Includes double-tap-to-exit wiring.
+**Clear your inbox in 30 seconds — on your glasses.** Vincent Inbox puts Gmail on **Even Realities G2**, one email at a time: who it's from, what it wants in one line, and two replies ready to send. Press to archive, swipe to choose a reply, press to send. Or just say "email Priya that I'll be ten minutes late".
 
-**The STT client itself is a blank stub.** This template has zero vendor code baked in. You pick your own provider (Deepgram, AssemblyAI, Whisper, Soniox, self-hosted, etc.) and wire it up in `src/asr/stt.ts`.
+Built by **Meet Kacha** for the *Heads Up: Even Realities Hackathon* (DoraHacks, Nov 2026) — **Track 04 · AI Assistants & Work (Google Workspace: Gmail)**.
 
-## Run
+---
+
+## Try it in 2 minutes — no glasses, no Google account
+
+Demo mode uses a sample inbox (made-up emails, nothing is sent anywhere):
 
 ```bash
-cp .env.example .env.local   # paste your STT provider's API key into VITE_STT_API_KEY
-npm install
-npm run dev
+git clone https://github.com/meet1833/vincent-inbox && cd vincent-inbox
+cd server && npm install
+echo "GEMINI_API_KEY=your-key" > .env      # summaries, reply drafts, speech-to-text
+npm run demo                               # ws://localhost:8790 with the sample inbox
+# in a second terminal, from the repo root:
+npm install && npm run dev                 # glasses app on http://localhost:5173
+npx @evenrealities/evenhub-simulator http://localhost:5173
 ```
 
-Then `npm run simulate` (desktop simulator) or `npx evenhub qr --url http://<your-ip>:5173` to test on real glasses.
+Then type (or say) **"check my email"** and use the simulator's press / swipe buttons. Try **"email Rahul that the cut is ready"** to draft a new email.
 
-## First-run expectation
+---
 
-Until you implement `src/asr/stt.ts`, the companion WebView shows a red error chip: *"STT provider not implemented — open src/asr/stt.ts and wire up your chosen STT service."* That's by design — the scaffold compiles and runs, but the STT handoff throws on startup so you know exactly where to go.
+## The problem
 
-## What's in here
+Email follows you everywhere, but checking it means pulling out your phone, opening the app, reading a wall of text and typing a reply with your thumbs. Most emails only need a glance and a one-line answer.
 
-| File | Purpose |
+## What it does
+
+| | |
 |---|---|
-| `src/main.ts` | App entry. Creates the transcript container, starts the mic, routes PCM chunks to `stt.ts`, renders snapshots with a 120ms debounce, handles double-tap exit. |
-| `src/asr/stt.ts` | **Blank stub.** Provider-agnostic `SttClient` interface + `startSttStream()` function. Implement your STT provider here. |
-| `src/ui.ts` | Companion-app UI — status chip, live transcript mirror, dark theme. |
-| `index.html` | WebView host with zoom-locked viewport. |
-| `app.json` | Manifest with `g2-microphone` permission. **No `network` permission by default** — add yours when you pick a provider. |
-| `.env.example` | `VITE_STT_API_KEY=` placeholder for your provider's key. |
+| **One email at a time** | `INBOX 1/3 · Rahul Mehta · reply` — the subject and a 14-word summary of what the email wants. Marked *reply* when it needs an answer. |
+| **Replies ready to send** | Two short drafts written in your tone. Swipe to *Other draft*, press *Send*. Hold to say your own reply instead. |
+| **Inbox zero by press** | *Archive*, *Later* (skip for now), *Read* (the full email, trimmed for the lens), *Reply*. |
+| **Write by voice** | "Email Priya that I'll be late" → a draft on the lens → **sent only when you press Send**. Forward by voice too. |
+| **Ask anything** | Outside the inbox, Vincent is a calm assistant with 1–2 line answers that fit a glance. |
+| **Phone too** | The Even Realities app screen has a **Tap to talk** button and shows the same screens. |
 
-## Wiring your STT provider
+Nothing is ever sent without a press on *Send*.
 
-1. Open `src/asr/stt.ts`. Replace the `throw` inside `startSttStream` with your provider's logic:
-   - Connect to the provider (WebSocket for streaming, HTTP for batch).
-   - Send the authentication / session-start message.
-   - On each inbound transcript message, build a `SttSnapshot { finalText, interimText, finished }` and call `onSnapshot()`.
-   - Implement `sendPcm(chunk)` to forward each mic chunk. The input is PCM s16le @ 16 kHz, mono — most providers accept this directly; resample if yours doesn't.
-   - Implement `close()` to signal end-of-stream.
+## Controls
 
-2. Paste your API key into `.env.local` as `VITE_STT_API_KEY=...`.
+| Glasses touchpad or R1 ring | |
+|---|---|
+| **Press** | Talk (press again or pause to send) · run the selected action |
+| **Swipe up / down** | Choose an action (Archive / Reply / Later / Read …) |
+| **Long press** | Talk while held — say your own reply |
+| **Double press** | Back · exit |
 
-3. Add a `network` permission to `app.json` with your provider's hosts:
+## How it works
 
-   ```json
-   { "name": "network", "desc": "Stream audio to STT.", "whitelist": ["https://api.yourprovider.com", "wss://stream.yourprovider.com"] }
-   ```
+```
+ Even G2 + R1 ──BLE── Even Realities app (WebView: src/, Even Hub SDK 0.0.16)
+                                 │ WebSocket: 16 kHz mic audio up, screens down
+                       Vincent Inbox server (server/, Node)
+                       ├─ live speech-to-text, intent (inbox / compose / question)
+                       ├─ inbox.mjs   one-email screen, summary + 2 drafts (cached per email)
+                       ├─ compose.mjs voice → draft → Send / Cancel
+                       └─ google.mjs  Gmail REST: list, read, archive, mark read, reply, send, forward
+```
 
-   `evenhub pack` rejects an empty whitelist, which is why this entry isn't in `app.json` by default.
+The server owns every screen (`{ title, body, options, sel }`); the glasses app only renders it and sends presses and swipes. That keeps the lens app tiny and makes every flow testable from a script.
 
-## G2 specifics
+## Setup with your own Gmail
 
-- Mic format: PCM s16le, 16 kHz, mono. Delivered via `event.audioEvent.audioPcm` as `Uint8Array`.
-- Glasses render is debounced to 120 ms — the BLE queue can't keep up with per-token writes.
-- Transcript is trimmed to the last 240 characters to fit the 576x288 text container at default font.
-- **Double-tap the temple** → `shutDownPageContainer(1)` → system exit confirmation dialog.
+1. In Google Cloud Console create an **OAuth client (Desktop app)** with the Gmail API enabled, download it as `server/google-client.json`.
+2. `cd server && npm install && npm run google-signin` — signs in once and saves a refresh token to `server/google-token.json`.
+3. `echo "GEMINI_API_KEY=your-key" > server/.env` and `npm start`.
+4. Optional: `server/contacts.json` — `{"priya": "priya@example.com"}` so "email Priya" knows the address.
+5. Glasses app: `npm install && npm run dev`, then the simulator or the Even Realities app in developer mode.
+
+`google-client.json`, `google-token.json`, `contacts.json`, `.env` and `chat-history.json` are git-ignored and never leave your machine.
+
+## What existed before the hackathon (Nov 23)
+
+* The glasses app started from Even Hub's `asr` example template (mic → transcript on the lens).
+* Open-source libraries: Even Hub SDK 0.0.16, `ws`, `google-auth-library`, `@google/genai`, `dotenv`, Vite, TypeScript.
+
+Everything else — the server, the inbox and compose flows, Gmail integration, summaries and drafts, controls, demo inbox — was built during the hackathon (Nov 23–29).
+
+## Feature requests for the Even Hub SDK
+
+1. **Built-in speech-to-text** — every app streams raw PCM to its own server today.
+2. **Background notifications** — "New email from Rahul · needs reply" while the app is closed.
+3. **Two-line list items** (title + subtitle) for inboxes.
+4. **A secure token store** on the phone, so apps don't need their own server for OAuth.
+5. **A simulator recording endpoint** for demo videos straight from the lens.
+
+---
+
+*Vincent Inbox — read less, reply faster.* Built by Meet Kacha.

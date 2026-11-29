@@ -6,7 +6,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "google-signin": "node google-signin.mjs",
-    "start": "node index.mjs"
+    "start": "node index.mjs",
+    "demo": "GMAIL_FAKE=1 node index.mjs"
   },
   "keywords": [],
   "author": "",

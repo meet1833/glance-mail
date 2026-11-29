@@ -4,7 +4,8 @@
 // Screen = { title, body, options[], sel }   options are footer actions,
 // swipe moves `sel`, tap runs it, hold-to-talk sends a voice command.
 import { Type } from '@google/genai'
-import { listInbox, getMessage, archive, markRead, sendReply } from './google.mjs'
+import { listInbox, getMessage, archive, markRead, sendReply, forward, EMAIL_RE } from './google.mjs'
+import { contactList } from './compose.mjs'
 
 const SUMMARY_SCHEMA = {
   type: Type.OBJECT,
@@ -23,7 +24,9 @@ const SUMMARY_SCHEMA = {
 const COMMAND_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    action: { type: Type.STRING, enum: ['archive', 'later', 'reply', 'next', 'previous', 'read', 'question', 'exit'] },
+    action: { type: Type.STRING, enum: ['archive', 'later', 'reply', 'forward', 'next', 'previous', 'read', 'question', 'exit'] },
+    forwardTo: { type: Type.STRING, description: 'For forward: recipient address from saved contacts or spelled out by the user. Empty if unknown; never invent.' },
+    note: { type: Type.STRING, description: 'For forward: optional short note the user wants on top, else empty.' },
     replyText: { type: Type.STRING, description: 'For reply: the reply the user wants sent, cleaned up, max 40 words.' },
     answer: { type: Type.STRING, description: 'For question: answer about this email, max 25 words.' },
   },
@@ -73,7 +76,7 @@ export class Inbox {
     for (const id of this.ids.slice(this.i, this.i + 3)) this.load(id)
   }
 
-  async summarize(msg) {
+  async summarize(msg, tries = 1) {
     try {
       const r = await this.ai.models.generateContent({
         model: this.model,
@@ -89,7 +92,14 @@ export class Inbox {
       })
       const j = JSON.parse(r.text)
       return { summary: j.summary, needsReply: !!j.needsReply, drafts: (j.drafts || []).slice(0, 3) }
-    } catch {
+    } catch (err) {
+      const m = String(err?.message || err)
+      // Busy / rate-limited: one short retry before falling back to the snippet.
+      if (tries > 1 && /\b(503|429|UNAVAILABLE|RESOURCE_EXHAUSTED)\b/.test(m)) {
+        await new Promise(r => setTimeout(r, 1200))
+        return this.summarize(msg, tries - 1)
+      }
+      console.log('summary fallback:', m.slice(0, 160))
       return { summary: msg.snippet.slice(0, 90), needsReply: false, drafts: ['Thanks, got it.', 'Will get back to you soon.'] }
     }
   }
@@ -99,6 +109,7 @@ export class Inbox {
       view: ['Archive', 'Reply', 'Later', 'Read'],
       read: ['Archive', 'Reply', 'Back'],
       reply: ['Send', 'Other draft', 'Cancel'],
+      fwd: EMAIL_RE.test(this.fwdTo || '') ? ['Send', 'Cancel'] : ['Cancel'],
       empty: ['Refresh', 'Close'],
     }[this.state] || []
   }
@@ -120,6 +131,10 @@ export class Inbox {
       body = cut(msg.body.replace(/\n{2,}/g, '\n'), 420)
     } else if (this.state === 'reply') {
       body = `Reply to ${msg.fromName}:\n\n“${this.draft}”\n\nHold to say your own.`
+    } else if (this.state === 'fwd') {
+      body = EMAIL_RE.test(this.fwdTo || '')
+        ? `Forward to ${this.fwdTo}?\n“${cut(msg.subject, 60)}”${this.fwdNote ? `\nNote: ${this.fwdNote}` : ''}\n\nNot sent until you tap Send.`
+        : 'Forward to whom? Hold and say a saved contact or spell the address.'
     }
     if (this.flash) {
       body = `${this.flash}\n${body}`
@@ -163,6 +178,7 @@ export class Inbox {
     switch (choice) {
       case 'Archive':
         await archive(msg.id)
+        this.onAction?.(`Archived "${msg.subject}" from ${msg.fromName}`)
         return this.next('Archived.')
       case 'Later':
         return this.next('Kept for later.')
@@ -182,8 +198,17 @@ export class Inbox {
       case 'Cancel':
         return this.show('view')
       case 'Send':
+        if (this.state === 'fwd') {
+          this.render({ title: `INBOX · ${msg.fromName}`, body: `Forwarding to ${this.fwdTo}…`, options: [], sel: 0 })
+          const res = await forward(msg, this.fwdTo, this.fwdNote)
+          if (!res?.id) throw new Error('Gmail did not confirm the forward')
+          this.onAction?.(`Forwarded "${msg.subject}" from ${msg.fromName} to ${this.fwdTo}`)
+          this.flash = `Forwarded to ${this.fwdTo} ✓`
+          return this.show('view')
+        }
         this.render({ title: `INBOX · ${msg.fromName}`, body: 'Sending…', options: [], sel: 0 })
         await sendReply(msg, this.draft)
+        this.onAction?.(`Replied to ${msg.fromName} about "${msg.subject}": ${this.draft}`)
         await archive(msg.id).catch(() => {})
         return this.next(`Sent to ${msg.fromName}.`)
     }
@@ -195,10 +220,10 @@ export class Inbox {
     const { msg, sum } = await this.current()
     const r = await this.ai.models.generateContent({
       model: this.model,
-      contents: `Email from ${msg.from}, subject "${msg.subject}":\n${msg.body.slice(0, 2500)}\n\nCurrent draft reply: ${this.state === 'reply' ? this.draft : '(none)'}\n\nUser said: "${text}"`,
+      contents: `Saved contacts:\n${contactList()}\n\nEmail from ${msg.from}, subject "${msg.subject}":\n${msg.body.slice(0, 2500)}\n\nCurrent draft reply: ${this.state === 'reply' ? this.draft : '(none)'}\n\nUser said: "${text}"`,
       config: {
         systemInstruction:
-          'Map what the user said to one inbox action. "reply ..." / dictating a message => reply with replyText (if they gave edits to the current draft, apply them). Questions about the email => question with answer. "close inbox"/"stop" => exit.',
+          'Map what the user said to one inbox action. "reply ..." / dictating a message => reply with replyText (if they gave edits to the current draft, apply them). Questions about the email => question with answer. "forward/share/send this to X" => forward with forwardTo. "close inbox"/"stop" => exit. If asked who built this assistant, answer: "Meet Kacha built me." If asked how this assistant is built (model, API, provider, pipeline), answer only: "That stays under the hood."',
         responseMimeType: 'application/json',
         responseSchema: COMMAND_SCHEMA,
         temperature: 0.2,
@@ -223,6 +248,12 @@ export class Inbox {
         this.draft = cmd.replyText || sum.drafts[0] || text
         this.sel = 0
         return this.show('reply')
+      case 'forward':
+        if (cmd.forwardTo && EMAIL_RE.test(cmd.forwardTo.trim())) this.fwdTo = cmd.forwardTo.trim()
+        else if (this.state !== 'fwd') this.fwdTo = ''
+        this.fwdNote = cmd.note || ''
+        this.sel = 0
+        return this.show('fwd')
       case 'question':
         this.flash = cmd.answer || ''
         return this.show(this.state, true)

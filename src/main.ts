@@ -7,8 +7,10 @@ import {
   MenuContainerProperty,
   MenuItemProperty,
 } from '@evenrealities/even_hub_sdk'
+import { greeting } from './vision'
+const HELLO = greeting() // a new line each time the app opens
 import { connectLink, type ServerMsg } from './link'
-import { mountUi, setStatus, setHeard, setAnswer, onAsk } from './ui'
+import { mountUi, setStatus, setHeard, setAnswer, onAsk, onMic, setMic } from './ui'
 
 // ── Glasses layout: header / body / footer, all updated in place ─────────
 // Body is the event-capture container (one per page).
@@ -94,16 +96,18 @@ function header(state: string) {
   const t = view === 'inbox' ? title : `VINCENT · ${clock()}`
   show(HEADER, `${t}      ${state}`)
 }
-const IDLE_HINT = 'Tap to talk · double-tap to exit'
+const IDLE_HINT = 'Press to talk · double press to exit'
 let inboxFooter = ''
 
 // ── State machine: offline → idle → listening → thinking → idle ──────────
 type Mode = 'offline' | 'idle' | 'listening' | 'thinking'
 let mode: Mode = 'offline'
+let micSource: 'glasses' | 'phone' = 'glasses' // who is talking this turn
 let lastAnswer = ''
 
 function setMode(m: Mode) {
   mode = m
+  setMic(m === 'listening' && micSource === 'phone' ? 'live' : m === 'idle' ? 'idle' : 'busy')
   if (m === 'offline') {
     header('□ offline')
     show(FOOTER, 'Reconnecting…')
@@ -111,11 +115,11 @@ function setMode(m: Mode) {
   } else if (m === 'idle') {
     header(view === 'inbox' ? '' : '● ready')
     show(FOOTER, view === 'inbox' ? inboxFooter : IDLE_HINT)
-    setStatus('listening', 'Ready · tap the temple or ring to talk')
+    setStatus('listening', 'Ready · press the glasses touchpad or R1 ring to talk')
   } else if (m === 'listening') {
     header('▶ listening')
     show(BODY, '…')
-    show(FOOTER, view === 'inbox' ? 'Release to send' : 'Tap again when done')
+    show(FOOTER, micSource === 'phone' ? 'Tap Send on the phone' : 'Press again or release to send')
     setStatus('listening', 'Listening…')
   } else if (m === 'thinking') {
     header('○ thinking')
@@ -135,7 +139,7 @@ function onServer(m: ServerMsg) {
   switch (m.t) {
     case 'ready':
       setMode('idle')
-      show(BODY, lastAnswer || 'Hi, I’m Vincent. Ask me anything.')
+      show(BODY, lastAnswer || HELLO)
       break
     case 'interim':
       if (mode === 'listening' || mode === 'thinking') show(BODY, `“${m.text}”`)
@@ -166,13 +170,13 @@ function onServer(m: ServerMsg) {
     case 'view':
       view = m.view
       if (m.view === 'assistant') {
-        show(BODY, lastAnswer || 'Back with Vincent. Ask me anything.')
+        show(BODY, lastAnswer || HELLO)
         setMode('idle')
       }
       break
     case 'error':
       setStatus('error', m.message)
-      show(BODY, 'Something went wrong. Tap to try again.')
+      show(BODY, 'Something went wrong. Press to try again.')
       if (mode !== 'offline') setMode('idle')
       break
   }
@@ -182,8 +186,64 @@ function onServer(m: ServerMsg) {
 // The mic never stays on by accident: a turn ends by itself after 20 s.
 const MAX_TALK_MS = 20_000
 let talkTimer: number | null = null
+
+// ── Phone / computer mic (companion screen button) ──────────────────────────
+// Same stream the glasses send: 16 kHz mono 16-bit PCM in small chunks.
+let phoneMic: { stream: MediaStream; ctx: AudioContext; node: ScriptProcessorNode } | null = null
+async function startPhoneMic() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+  })
+  let ctx: AudioContext
+  try {
+    ctx = new AudioContext({ sampleRate: 16000 })
+  } catch {
+    ctx = new AudioContext()
+  }
+  const src = ctx.createMediaStreamSource(stream)
+  const node = ctx.createScriptProcessor(4096, 1, 1)
+  const ratio = ctx.sampleRate / 16000
+  node.onaudioprocess = e => {
+    if (mode !== 'listening' || micSource !== 'phone') return
+    const input = e.inputBuffer.getChannelData(0)
+    const n = Math.floor(input.length / ratio)
+    const out = new Int16Array(n)
+    for (let i = 0; i < n; i++) {
+      const v = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)]))
+      out[i] = v < 0 ? v * 0x8000 : v * 0x7fff
+    }
+    link.sendPcm(new Uint8Array(out.buffer))
+  }
+  src.connect(node)
+  node.connect(ctx.destination) // ScriptProcessor only runs when connected; it outputs silence
+  phoneMic = { stream, ctx, node }
+}
+function stopPhoneMic() {
+  if (!phoneMic) return
+  phoneMic.node.disconnect()
+  phoneMic.stream.getTracks().forEach(t => t.stop())
+  phoneMic.ctx.close().catch(() => {})
+  phoneMic = null
+}
+
+onMic(async () => {
+  if (mode === 'listening' && micSource === 'phone') return void stopTalking()
+  if (mode !== 'idle' || !link.isOpen()) return
+  micSource = 'phone'
+  try {
+    await startPhoneMic()
+  } catch (e) {
+    micSource = 'glasses'
+    setStatus('error', 'Microphone blocked - allow mic access for this app')
+    return
+  }
+  setMode('listening')
+  link.send({ t: 'start' })
+  talkTimer = window.setTimeout(stopTalking, MAX_TALK_MS)
+})
 async function startTalking() {
   if (mode !== 'idle' || !link.isOpen()) return
+  micSource = 'glasses'
   setMode('listening')
   link.send({ t: 'start' })
   await bridge.audioControl(true)
@@ -193,7 +253,8 @@ async function stopTalking() {
   if (talkTimer !== null) clearTimeout(talkTimer)
   talkTimer = null
   if (mode !== 'listening') return
-  await bridge.audioControl(false)
+  if (micSource === 'phone') stopPhoneMic()
+  else await bridge.audioControl(false)
   link.send({ t: 'end' })
   setMode('thinking')
 }

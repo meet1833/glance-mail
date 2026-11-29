@@ -52,18 +52,19 @@ export async function signIn() {
   const client = loadClient(redirect)
   if (!client) throw new Error(`Missing ${CLIENT_FILE}`)
   const url = client.generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: SCOPES })
-  const code = await new Promise((resolve, reject) => {
+  const code = await new Promise(resolve => {
     server.on('request', (req, res) => {
       const u = new URL(req.url, redirect)
       const c = u.searchParams.get('code')
       const err = u.searchParams.get('error')
       res.writeHead(200, { 'Content-Type': 'text/html' })
-      res.end(c ? '<h2>Vincent is connected. You can close this tab.</h2>' : `<h2>Sign-in failed: ${err}</h2>`)
+      res.end(c ? '<h2>Vincent is connected. You can close this tab.</h2>' : `<h2>Sign-in not finished (${err || 'no code'}). Open the link again and click Continue.</h2>`)
+      // A cancelled tab shouldn't kill the sign-in: keep waiting for an approval.
       if (c) resolve(c)
-      else if (err) reject(new Error(err))
+      else if (err) console.log(`Got "${err}" from one browser tab - still waiting for an approval…`)
     })
-    console.log('Opening Google sign-in in your browser…\nIf it does not open, visit:\n' + url)
-    execFile('open', [url])
+    console.log('Sign in with Google here:\n' + url)
+    if (process.env.NO_OPEN !== '1') execFile('open', [url])
   })
   server.close()
   const { tokens } = await client.getToken(code)
@@ -134,21 +135,55 @@ export const archive = id => FAKE ? fake.archive(id) :
 export const markRead = id => FAKE ? fake.markRead(id) :
   api(`${GMAIL}/messages/${id}/modify`, { method: 'POST', data: { removeLabelIds: ['UNREAD'] } })
 
+const encHeader = s => (/[^\x20-\x7e]/.test(s) ? `=?UTF-8?B?${Buffer.from(s).toString('base64')}?=` : s)
+
+function mime({ to, subject, body, inReplyTo, references }) {
+  return [
+    `To: ${to}`,
+    `Subject: ${encHeader(subject)}`,
+    ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${(references + ' ' + inReplyTo).trim()}`] : []),
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    body,
+  ].join('\r\n')
+}
+
+const send = (raw, threadId) =>
+  api(`${GMAIL}/messages/send`, {
+    method: 'POST',
+    data: { raw: Buffer.from(raw).toString('base64url'), ...(threadId ? { threadId } : {}) },
+  })
+
+export const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}$/i
+
 export async function sendReply(msg, text) {
   if (FAKE) return fake.sendReply(msg, text)
   const subject = /^re:/i.test(msg.subject) ? msg.subject : `Re: ${msg.subject}`
-  const encSubject = /[^\x20-\x7e]/.test(subject) ? `=?UTF-8?B?${Buffer.from(subject).toString('base64')}?=` : subject
-  const raw = [
-    `To: ${msg.replyTo}`,
-    `Subject: ${encSubject}`,
-    msg.messageId ? `In-Reply-To: ${msg.messageId}` : '',
-    msg.messageId ? `References: ${(msg.references + ' ' + msg.messageId).trim()}` : '',
-    'Content-Type: text/plain; charset="UTF-8"',
+  return send(mime({ to: msg.replyTo, subject, body: text, inReplyTo: msg.messageId, references: msg.references }), msg.threadId)
+}
+
+/** New email. Returns Gmail's {id, threadId} - proof it was really sent. */
+export async function sendNew({ to, subject, body }) {
+  if (!EMAIL_RE.test(to)) throw new Error(`not an email address: ${to}`)
+  if (FAKE) return console.log(`[fake] new mail to ${to}: ${subject}`), { id: 'fake' }
+  return send(mime({ to, subject: subject || '(no subject)', body }))
+}
+
+/** Forward an inbox message as plain text, with an optional note on top. */
+export async function forward(msg, to, note = '') {
+  if (!EMAIL_RE.test(to)) throw new Error(`not an email address: ${to}`)
+  const subject = /^fwd?:/i.test(msg.subject) ? msg.subject : `Fwd: ${msg.subject}`
+  const body = [
+    note,
+    note ? '' : null,
+    '---------- Forwarded message ---------',
+    `From: ${msg.from}`,
+    `Date: ${msg.date}`,
+    `Subject: ${msg.subject}`,
     '',
-    text,
-  ].filter((l, i, a) => l !== '' || i === a.length - 2).join('\r\n')
-  return api(`${GMAIL}/messages/send`, {
-    method: 'POST',
-    data: { raw: Buffer.from(raw).toString('base64url'), threadId: msg.threadId },
-  })
+    msg.body,
+  ].filter(l => l !== null).join('\n')
+  if (FAKE) return console.log(`[fake] forward "${msg.subject}" to ${to}`), { id: 'fake' }
+  return send(mime({ to, subject, body }))
 }
